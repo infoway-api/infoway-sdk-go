@@ -10,7 +10,7 @@ Official Infoway Go SDK for REST market data, fundamentals, and WebSocket stream
 
 | Item | Description |
 | --- | --- |
-| Module | [`github.com/infoway-api/infoway-sdk-go@v0.4.1`](https://pkg.go.dev/github.com/infoway-api/infoway-sdk-go) |
+| Module | [`github.com/infoway-api/infoway-sdk-go@v0.5.0`](https://pkg.go.dev/github.com/infoway-api/infoway-sdk-go) |
 | Runtime | Go 1.22+ |
 | REST | `https://data.infoway.io` |
 | Quotes WebSocket | `wss://data.infoway.io/ws` |
@@ -36,7 +36,7 @@ If `APIKey` is omitted, the SDK reads `INFOWAY_API_KEY`. REST methods take `cont
 ## Install
 
 ```bash
-go get github.com/infoway-api/infoway-sdk-go@v0.4.1
+go get github.com/infoway-api/infoway-sdk-go@v0.5.0
 ```
 
 ## Quick start

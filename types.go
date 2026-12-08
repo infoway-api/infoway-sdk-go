@@ -29,9 +29,24 @@ const (
 	SymbolStockHK SymbolType = "STOCK_HK"
 	SymbolStockJP SymbolType = "STOCK_JP"
 	SymbolStockKS SymbolType = "STOCK_KS"
-	SymbolStockIN SymbolType = "STOCK_IN"
-	SymbolStockTW SymbolType = "STOCK_TW"
-	SymbolCrypto  SymbolType = "CRYPTO"
+	SymbolStockIN          SymbolType = "STOCK_IN"
+	SymbolStockTW          SymbolType = "STOCK_TW"
+	SymbolStockGB          SymbolType = "STOCK_GB"
+	SymbolStockUK          SymbolType = "STOCK_UK"
+	SymbolStockDE          SymbolType = "STOCK_DE"
+	SymbolStockGermany     SymbolType = "STOCK_GERMANY"
+	SymbolStockFR          SymbolType = "STOCK_FR"
+	SymbolStockFrance      SymbolType = "STOCK_FRANCE"
+	SymbolStockNL          SymbolType = "STOCK_NL"
+	SymbolStockNetherlands SymbolType = "STOCK_NETHERLANDS"
+	SymbolStockCH          SymbolType = "STOCK_CH"
+	SymbolStockSwitzerland SymbolType = "STOCK_SWITZERLAND"
+	SymbolStockDK          SymbolType = "STOCK_DK"
+	SymbolStockDenmark     SymbolType = "STOCK_DENMARK"
+	SymbolStockES          SymbolType = "STOCK_ES"
+	SymbolStockSpain       SymbolType = "STOCK_SPAIN"
+	SymbolStockEU          SymbolType = "STOCK_EU"
+	SymbolCrypto           SymbolType = "CRYPTO"
 	SymbolForex   SymbolType = "FOREX"
 	SymbolFutures SymbolType = "FUTURES"
 	SymbolEnergy  SymbolType = "ENERGY"
@@ -45,6 +60,9 @@ func (s SymbolType) String() string { return string(s) }
 func ValidSymbolType(s SymbolType) bool {
 	switch s {
 	case SymbolStockUS, SymbolStockCN, SymbolStockHK, SymbolStockJP, SymbolStockKS, SymbolStockIN, SymbolStockTW,
+		SymbolStockGB, SymbolStockUK, SymbolStockDE, SymbolStockGermany, SymbolStockFR, SymbolStockFrance,
+		SymbolStockNL, SymbolStockNetherlands, SymbolStockCH, SymbolStockSwitzerland, SymbolStockDK, SymbolStockDenmark,
+		SymbolStockES, SymbolStockSpain, SymbolStockEU,
 		SymbolCrypto, SymbolForex, SymbolFutures, SymbolEnergy, SymbolMetal, SymbolIndices:
 		return true
 	default:
@@ -64,6 +82,32 @@ const (
 	MarketTW Market = "TW"
 	MarketIN Market = "IN"
 )
+
+// ArchiveMarket is the lowercase code for POST /kline/archive/download.
+type ArchiveMarket string
+
+const (
+	ArchiveUS     ArchiveMarket = "us"
+	ArchiveHK     ArchiveMarket = "hk"
+	ArchiveCN     ArchiveMarket = "cn"
+	ArchiveCommon ArchiveMarket = "common"
+	ArchiveCrypto ArchiveMarket = "crypto"
+	ArchiveIN     ArchiveMarket = "in"
+	ArchiveJP     ArchiveMarket = "jp"
+	ArchiveKR     ArchiveMarket = "kr"
+	ArchiveTW     ArchiveMarket = "tw"
+)
+
+func (m ArchiveMarket) String() string { return string(m) }
+
+func ValidArchiveMarket(market string) bool {
+	switch ArchiveMarket(strings.ToLower(strings.TrimSpace(market))) {
+	case ArchiveUS, ArchiveHK, ArchiveCN, ArchiveCommon, ArchiveCrypto, ArchiveIN, ArchiveJP, ArchiveKR, ArchiveTW:
+		return true
+	default:
+		return false
+	}
+}
 
 func (m Market) String() string { return string(m) }
 
@@ -177,6 +221,7 @@ const (
 	BusinessIndia  Business = "india"
 	BusinessKorea  Business = "korea"
 	BusinessTaiwan Business = "taiwan"
+	BusinessEurope Business = "europe"
 	BusinessCrypto Business = "crypto"
 	BusinessCommon Business = "common"
 )
@@ -367,8 +412,8 @@ var wsErrorLabels = map[int]string{
 	517: "Handshake API key missing",
 	518: "Handshake API key not exist",
 	519: "Handshake no permission",
-	520: "Product code mismatch or already connected",
-	521: "Handshake max connections",
+	520: "Product code rejected, or the news key is already connected",
+	521: "No symbol permission, or the news handshake hit the connection cap",
 }
 
 // WsErrorName returns the WS enum constant name, or "".

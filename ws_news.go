@@ -7,8 +7,6 @@ import (
 	"net/http"
 	"sync"
 	"time"
-
-	"github.com/gorilla/websocket"
 )
 
 const defaultNewsURL = "wss://data.infoway.io/news"
@@ -22,6 +20,8 @@ type NewsOptions struct {
 	PrintFrames          bool
 	HeartbeatInterval    time.Duration
 	ReconnectBackoff     time.Duration
+	// DisableCompress turns off permessage-deflate. Compression is on unless this is true.
+	DisableCompress bool
 }
 
 // NewsWebSocket is wss://data.infoway.io/news?apikey=… (separate entitlement).
@@ -31,6 +31,7 @@ type NewsWebSocket struct {
 	printFrames  bool
 	hbInterval   time.Duration
 	initBackoff  time.Duration
+	compress     bool
 	OnNews       func(map[string]any)
 	OnNewsParsed func(map[string]any)
 	OnFrame      func(string)
@@ -40,7 +41,7 @@ type NewsWebSocket struct {
 
 	mu        sync.Mutex
 	lang      string
-	conn      *websocket.Conn
+	conn      wsConn
 	stop      chan struct{}
 	running   bool
 	connected bool
@@ -73,6 +74,7 @@ func NewNewsWebSocket(opts NewsOptions) (*NewsWebSocket, error) {
 		printFrames:  opts.PrintFrames,
 		hbInterval:   hb,
 		initBackoff:  bo,
+		compress:     !opts.DisableCompress,
 		lang:         lang,
 	}, nil
 }
@@ -149,12 +151,7 @@ func (n *NewsWebSocket) Connect(ctx context.Context) error {
 }
 
 func (n *NewsWebSocket) connectOnce(ctx context.Context) (opened bool, err error) {
-	dialer := websocket.Dialer{
-		HandshakeTimeout: 15 * time.Second,
-		ReadBufferSize:   16 * 1024,
-		WriteBufferSize:  4 * 1024,
-	}
-	conn, resp, err := dialer.DialContext(ctx, n.url, nil)
+	conn, resp, err := dialWS(ctx, n.url, n.compress)
 	if err != nil {
 		if resp != nil && resp.StatusCode == 401 {
 			return false, newAuthError(newsAuthMessage(), "")
@@ -194,7 +191,7 @@ func (n *NewsWebSocket) connectOnce(ctx context.Context) (opened bool, err error
 	}
 }
 
-func (n *NewsWebSocket) heartbeat(ctx context.Context, conn *websocket.Conn) {
+func (n *NewsWebSocket) heartbeat(ctx context.Context, conn wsConn) {
 	iv := n.hbInterval
 	if iv <= 0 {
 		iv = heartbeatInterval

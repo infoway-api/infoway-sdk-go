@@ -50,3 +50,18 @@ func (f *Financial) GetDividendPayout(ctx context.Context, symbol string, typ Sy
 func (f *Financial) GetEarnings(ctx context.Context, symbol string, typ SymbolType, period PeriodType) (any, error) {
 	return f.get(ctx, "earnings", symbol, string(typ), string(period))
 }
+
+// GetSplits returns split and reverse-split events. Dates are yyyy-MM-dd.
+func (f *Financial) GetSplits(ctx context.Context, symbol string, typ SymbolType, startDate, endDate string) (any, error) {
+	if !ValidSymbolType(typ) {
+		return nil, OfRest(int(RestParamError), "Param error：type", "")
+	}
+	return f.http.get(ctx, "/common/basic/financial/splits",
+		query("symbol", symbol, "type", string(typ), "startDate", startDate, "endDate", endDate))
+}
+
+// GetIpos returns the IPO calendar. Empty dates return Pending rows only.
+func (f *Financial) GetIpos(ctx context.Context, startDate, endDate string) (any, error) {
+	return f.http.get(ctx, "/common/basic/financial/ipos",
+		query("startDate", startDate, "endDate", endDate))
+}

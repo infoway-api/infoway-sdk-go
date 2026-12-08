@@ -10,7 +10,7 @@ Infoway 官方 Go SDK。覆盖 REST 行情、基础信息、市场概览、板�
 
 | 项目 | 说明 |
 | --- | --- |
-| 模块 | [`github.com/infoway-api/infoway-sdk-go@v0.4.1`](https://pkg.go.dev/github.com/infoway-api/infoway-sdk-go) |
+| 模块 | [`github.com/infoway-api/infoway-sdk-go@v0.5.0`](https://pkg.go.dev/github.com/infoway-api/infoway-sdk-go) |
 | 运行环境 | Go 1.22+ |
 | REST | `https://data.infoway.io` |
 | 行情 WebSocket | `wss://data.infoway.io/ws` |
@@ -36,7 +36,7 @@ Infoway 官方 Go SDK。覆盖 REST 行情、基础信息、市场概览、板�
 ## 安装
 
 ```bash
-go get github.com/infoway-api/infoway-sdk-go@v0.4.1
+go get github.com/infoway-api/infoway-sdk-go@v0.5.0
 ```
 
 ## 快速开始

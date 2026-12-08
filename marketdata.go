@@ -3,6 +3,7 @@ package infoway
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"strings"
 )
 
@@ -53,10 +54,23 @@ type MarketData struct {
 // AAPL.US, 00700.HK, 7203.JP and RELIANCE.IN.
 // Japan is .JP, not Yahoo .T. India is .IN, not Yahoo .NS. Those return 508.
 func (m *MarketData) GetTrade(ctx context.Context, codes string) (any, error) {
+	return m.GetTradeWithMarkPrice(ctx, codes, false)
+}
+
+// GetTradeWithMarkPrice is GetTrade plus crypto `withMarkPrice=true`.
+// The flag is rejected on every market other than crypto.
+func (m *MarketData) GetTradeWithMarkPrice(ctx context.Context, codes string, withMarkPrice bool) (any, error) {
 	if err := checkSymbols(codes); err != nil {
 		return nil, err
 	}
-	return m.http.get(ctx, "/"+m.prefix+"/batch_trade/"+codes, nil)
+	if withMarkPrice && m.prefix != "crypto" {
+		return nil, OfRest(int(RestParamError), "Param error：withMarkPrice", "")
+	}
+	var params url.Values
+	if withMarkPrice {
+		params = query("withMarkPrice", "true")
+	}
+	return m.http.get(ctx, "/"+m.prefix+"/batch_trade/"+codes, params)
 }
 
 // GetDepth returns the transposed order book (a/b columns).

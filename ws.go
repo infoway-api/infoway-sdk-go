@@ -12,25 +12,23 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/gorilla/websocket"
 )
 
 const (
-	defaultWSURL            = "wss://data.infoway.io/ws"
-	heartbeatInterval       = 30 * time.Second
-	initialBackoff          = time.Second
-	maxWSBackoff            = 30 * time.Second
-	defaultStaleAfter       = 90 * time.Second
-	defaultSubscribeRetry   = 2 * time.Second
-	defaultAckTimeout       = 8 * time.Second
-	subscribeFailPrefix     = "Subscribe fail:"
-	frameBudget             = 60
+	defaultWSURL          = "wss://data.infoway.io/ws"
+	heartbeatInterval     = 30 * time.Second
+	initialBackoff        = time.Second
+	maxWSBackoff          = 30 * time.Second
+	defaultStaleAfter     = 90 * time.Second
+	defaultSubscribeRetry = 2 * time.Second
+	defaultAckTimeout     = 8 * time.Second
+	subscribeFailPrefix   = "Subscribe fail:"
+	frameBudget           = 60
 	// Two heartbeats per minute, plus room for subscribe/unsubscribe frames.
-	heartbeatReserve        = 8
-	outboundStampLimit      = 256
+	heartbeatReserve   = 8
+	outboundStampLimit = 256
 	// A frame aged exactly one window is still on the closed edge. Step past it.
-	windowSlack             = time.Millisecond
+	windowSlack = time.Millisecond
 )
 
 // WSOptions configures a quotes WebSocket.
@@ -47,37 +45,41 @@ type WSOptions struct {
 	StaleAfter time.Duration
 	// SubscribeRetry is the first delay after a 516. Default 2s.
 	SubscribeRetry time.Duration
+	// DisableCompress turns off permessage-deflate. Compression is on unless this is true.
+	DisableCompress bool
 }
 
 type subscription struct {
-	kind      string
-	codes     string
-	klineType int
-	includeTy bool
+	kind          string
+	codes         string
+	klineType     int
+	includeTy     bool
+	withMarkPrice bool
 }
 
 // WebSocket is the market-data socket (wss://data.infoway.io/ws?business=…).
 type WebSocket struct {
-	url          string
-	maxReconnect int
-	printFrames  bool
-	hbInterval      time.Duration
-	initBackoff     time.Duration
-	staleAfter      time.Duration
-	subscribeRetry  time.Duration
-	ackTimeout      time.Duration
-	hbGens          int
-	OnTrade      func(map[string]any)
-	OnDepth      func(map[string]any)
-	OnKline      func(map[string]any)
-	OnFrame      func(string)
-	OnError      func(error)
-	OnReconnect  func()
-	OnDisconnect func()
+	url            string
+	maxReconnect   int
+	printFrames    bool
+	hbInterval     time.Duration
+	initBackoff    time.Duration
+	staleAfter     time.Duration
+	subscribeRetry time.Duration
+	ackTimeout     time.Duration
+	compress       bool
+	hbGens         int
+	OnTrade        func(map[string]any)
+	OnDepth        func(map[string]any)
+	OnKline        func(map[string]any)
+	OnFrame        func(string)
+	OnError        func(error)
+	OnReconnect    func()
+	OnDisconnect   func()
 
 	mu                   sync.Mutex
 	subs                 map[string]subscription
-	conn                 *websocket.Conn
+	conn                 wsConn
 	stop                 chan struct{}
 	running              bool
 	connected            bool
@@ -99,7 +101,7 @@ func NewWebSocket(opts WSOptions) (*WebSocket, error) {
 		return nil, err
 	}
 	if opts.Business == "" {
-		return nil, fmt.Errorf("business is required (stock/japan/india/korea/taiwan/crypto/common)")
+		return nil, fmt.Errorf("business is required (stock/japan/india/korea/taiwan/europe/crypto/common)")
 	}
 	base := opts.BaseURL
 	if base == "" {
@@ -130,6 +132,7 @@ func NewWebSocket(opts WSOptions) (*WebSocket, error) {
 		staleAfter:     stale,
 		subscribeRetry: retry,
 		ackTimeout:     defaultAckTimeout,
+		compress:       !opts.DisableCompress,
 		subs:           map[string]subscription{},
 	}, nil
 }
@@ -214,16 +217,11 @@ func (w *WebSocket) connectOnce(ctx context.Context) (opened bool, err error) {
 	w.stopRetryLocked()
 	w.mu.Unlock()
 	if leftover != nil {
-		_ = leftover.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, "reconnect"), time.Now().Add(2*time.Second))
+		_ = leftover.WriteControl(wsCloseMessage, wsClosePayload("reconnect"), time.Now().Add(2*time.Second))
 		_ = leftover.Close()
 	}
 
-	dialer := websocket.Dialer{
-		HandshakeTimeout: 15 * time.Second,
-		ReadBufferSize:   16 * 1024,
-		WriteBufferSize:  4 * 1024,
-	}
-	conn, resp, err := dialer.DialContext(ctx, w.url, nil)
+	conn, resp, err := dialWS(ctx, w.url, w.compress)
 	if err != nil {
 		if resp != nil && resp.StatusCode == 401 {
 			return false, newAuthError(wsAuthMessage(""), "")
@@ -260,7 +258,7 @@ func (w *WebSocket) connectOnce(ctx context.Context) (opened bool, err error) {
 			w.stopRetryLocked()
 			w.mu.Unlock()
 			cancel()
-			_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, "reconnect"), time.Now().Add(time.Second))
+			_ = conn.WriteControl(wsCloseMessage, wsClosePayload("reconnect"), time.Now().Add(time.Second))
 			_ = conn.Close()
 			return true, err
 		}
@@ -268,7 +266,7 @@ func (w *WebSocket) connectOnce(ctx context.Context) (opened bool, err error) {
 	}
 }
 
-func (w *WebSocket) heartbeat(ctx context.Context, conn *websocket.Conn) {
+func (w *WebSocket) heartbeat(ctx context.Context, conn wsConn) {
 	iv := w.hbInterval
 	if iv <= 0 {
 		iv = heartbeatInterval
@@ -459,6 +457,16 @@ func (w *WebSocket) dispatch(raw []byte) {
 			trace = strField(msg, "trace")
 		}
 		w.emitError(wsFailure(code, strField(msg, "msg"), trace))
+		if code == int(WsErrProductCodeOrAlreadyConnected) || code == int(WsErrHandshakeMaxConnections) {
+			w.mu.Lock()
+			w.pendingAcks = 0
+			if w.retryTimer != nil {
+				w.retryTimer.Stop()
+				w.retryTimer = nil
+			}
+			w.mu.Unlock()
+			return
+		}
 		if IsTerminalWs(code) {
 			w.stopForTerminal()
 			return
@@ -568,7 +576,7 @@ func (w *WebSocket) armSubscribeRetryLocked(delay time.Duration, recheck bool) {
 	})
 }
 
-func (w *WebSocket) watchdog(ctx context.Context, conn *websocket.Conn) {
+func (w *WebSocket) watchdog(ctx context.Context, conn wsConn) {
 	if w.staleAfter <= 0 {
 		return
 	}
@@ -627,9 +635,9 @@ func (w *WebSocket) resubscribeLocked(trackAcks bool) {
 	for _, sub := range w.subs {
 		switch sub.kind {
 		case "trade":
-			w.sendLocked(codesMessage(int(WsSubTrade), sub.codes, sub.includeTy))
+			w.sendLocked(codesMessage(int(WsSubTrade), sub.codes, sub.includeTy, sub.withMarkPrice))
 		case "depth":
-			w.sendLocked(codesMessage(int(WsSubDepth), sub.codes, false))
+			w.sendLocked(codesMessage(int(WsSubDepth), sub.codes, false, false))
 		case "kline":
 			w.sendLocked(klineMessage(int(WsSubKline), sub.codes, sub.klineType))
 		}
@@ -667,10 +675,17 @@ func (w *WebSocket) noteOutboundLocked(at time.Time) {
 
 // SubscribeTrade records codes and sends 10000 when the socket is open.
 func (w *WebSocket) SubscribeTrade(codes string, includeTy bool) {
+	w.SubscribeTradeWithMark(codes, includeTy, false)
+}
+
+// SubscribeTradeWithMark is SubscribeTrade plus crypto data.withMarkPrice.
+func (w *WebSocket) SubscribeTradeWithMark(codes string, includeTy, withMarkPrice bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.subs["trade|"+codes] = subscription{kind: "trade", codes: codes, includeTy: includeTy}
-	w.sendLocked(codesMessage(int(WsSubTrade), codes, includeTy))
+	w.subs["trade|"+codes] = subscription{
+		kind: "trade", codes: codes, includeTy: includeTy, withMarkPrice: withMarkPrice,
+	}
+	w.sendLocked(codesMessage(int(WsSubTrade), codes, includeTy, withMarkPrice))
 	w.noteSubscribeSentLocked()
 }
 
@@ -678,7 +693,7 @@ func (w *WebSocket) SubscribeDepth(codes string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.subs["depth|"+codes] = subscription{kind: "depth", codes: codes}
-	w.sendLocked(codesMessage(int(WsSubDepth), codes, false))
+	w.sendLocked(codesMessage(int(WsSubDepth), codes, false, false))
 	w.noteSubscribeSentLocked()
 }
 
@@ -695,14 +710,14 @@ func (w *WebSocket) UnsubscribeTrade(codes string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	delete(w.subs, "trade|"+codes)
-	w.sendLocked(codesMessage(int(WsUnsubTrade), codes, false))
+	w.sendLocked(codesMessage(int(WsUnsubTrade), codes, false, false))
 }
 
 func (w *WebSocket) UnsubscribeDepth(codes string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	delete(w.subs, "depth|"+codes)
-	w.sendLocked(codesMessage(int(WsUnsubDepth), codes, false))
+	w.sendLocked(codesMessage(int(WsUnsubDepth), codes, false, false))
 }
 
 func (w *WebSocket) UnsubscribeKline(codes string, klineType KlineType) {
@@ -742,7 +757,7 @@ func (w *WebSocket) Close() error {
 	}
 	w.stopRetryLocked()
 	if w.conn != nil {
-		_ = w.conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, "client close"), time.Now().Add(time.Second))
+		_ = w.conn.WriteControl(wsCloseMessage, wsClosePayload("client close"), time.Now().Add(time.Second))
 		err := w.conn.Close()
 		w.conn = nil
 		return err
@@ -779,10 +794,13 @@ func (w *WebSocket) safeRun(cb func()) {
 	cb()
 }
 
-func codesMessage(code int, codes string, includeTy bool) map[string]any {
+func codesMessage(code int, codes string, includeTy, withMarkPrice bool) map[string]any {
 	data := map[string]any{"codes": codes}
 	if includeTy {
 		data["includeTy"] = true
+	}
+	if withMarkPrice {
+		data["withMarkPrice"] = true
 	}
 	return map[string]any{"code": code, "trace": traceID(), "data": data}
 }

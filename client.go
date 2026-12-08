@@ -19,7 +19,9 @@ type Client struct {
 	India     *MarketData // India: RELIANCE.IN. Yahoo RELIANCE.NS returns 508.
 	Korea     *MarketData
 	Taiwan    *MarketData
+	Europe    *MarketData
 	Common    *MarketData
+	Archive   *Archive
 	Basic     *Basic
 	Packages  *Packages
 	Market    *MarketClient
@@ -39,7 +41,9 @@ func New(opts Options) *Client {
 		India:     &MarketData{http: h, prefix: "india"},
 		Korea:     &MarketData{http: h, prefix: "korea"},
 		Taiwan:    &MarketData{http: h, prefix: "taiwan"},
+		Europe:    &MarketData{http: h, prefix: "europe"},
 		Common:    &MarketData{http: h, prefix: "common"},
+		Archive:   &Archive{http: h},
 		Basic:     &Basic{http: h},
 		Packages:  &Packages{http: h},
 		Market:    &MarketClient{http: h},
